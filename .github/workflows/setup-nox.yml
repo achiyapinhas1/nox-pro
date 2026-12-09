@@ -22,7 +22,7 @@ jobs:
           python3 - <<'PY'
           import os,json,urllib.request,urllib.error
           base='https://api.cloudflare.com/client/v4/accounts/6cc5aa4379fe8cd8111bad018b88f28e'
-          token=os.environ['CF_TOKEN']
+          token=os.environ['CF_TOKEN'].strip()
           if not token: raise SystemExit('Missing Cloudflare secret')
           def call(path,method='GET',body=None):
               req=urllib.request.Request(base+path,data=json.dumps(body).encode() if body is not None else None,headers={'Authorization':'Bearer '+token,'Content-Type':'application/json'},method=method)
@@ -32,6 +32,15 @@ jobs:
                   raise SystemExit('Cloudflare HTTP '+str(e.code)+' at '+path)
               if not data.get('success'): raise SystemExit('Cloudflare rejected '+path)
               return data['result']
+          verify=urllib.request.Request('https://api.cloudflare.com/client/v4/user/tokens/verify',headers={'Authorization':'Bearer '+token})
+          try:
+              with urllib.request.urlopen(verify,timeout=30) as r: v=json.load(r)
+              print('Token verification status:',v.get('result',{}).get('status','unknown'))
+              if v.get('result',{}).get('status')!='active': raise SystemExit('Token not active')
+          except urllib.error.HTTPError as e:
+              v=json.load(e)
+              print('Token verification HTTP:',e.code,'error codes:',[x.get('code') for x in v.get('errors',[])])
+              raise SystemExit('Token verification failed')
           dbs=call('/d1/database?name=nox-pro-db')
           matches=[d for d in dbs if d['name']=='nox-pro-db']
           if len(matches)!=1: raise SystemExit('Expected exactly one existing NOX PRO database')
