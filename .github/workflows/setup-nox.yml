@@ -114,4 +114,28 @@ jobs:
                   print('Admin authentication not ready; retrying')
                   time.sleep(5)
           else: raise SystemExit('Production admin authentication still not verified')
+          import uuid
+          headers={'Authorization':'Bearer '+password,'User-Agent':'Mozilla/5.0','Content-Type':'application/json'}
+          def admin(path,method='GET',body=None):
+              req=urllib.request.Request(url+path,headers=headers,method=method,data=json.dumps(body).encode() if body is not None else None)
+              with urllib.request.urlopen(req,timeout=20) as r: return json.load(r)
+          name='NOX QA '+uuid.uuid4().hex
+          item={'name':name,'price':1234,'stock':3,'category':'QA','image':'','active':0}
+          endpoint='/d1/database/'+db+'/query'
+          def q(sql,params):
+              return call(endpoint,'POST',{'sql':sql,'params':params})
+          try:
+              admin('/api/admin/products','POST',item)
+              matches=[x for x in admin('/api/admin/products') if x['name']==name]
+              assert len(matches)==1
+              item.update(id=matches[0]['id'],price=2345,stock=7,active=0)
+              admin('/api/admin/products','POST',item)
+              row=next(x for x in admin('/api/admin/products') if x['id']==item['id'])
+              assert row['price']==2345 and row['stock']==7 and row['active']==0
+              admin('/api/admin/products/'+str(item['id']),'DELETE')
+              print('Admin create, price and stock update, archive verified')
+              assert isinstance(admin('/api/admin/orders'),list)
+              print('Admin order list verified')
+          finally:
+              q('DELETE FROM products WHERE name=? AND category=? AND active=0',[name,'QA'])
           PY
