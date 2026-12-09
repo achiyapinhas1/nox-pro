@@ -96,8 +96,22 @@ jobs:
           except urllib.error.HTTPError as e:
               assert e.code==401
           print('Admin authorization rejection verified')
-          req=urllib.request.Request(url+'/api/admin/products',headers={'Authorization':'Bearer '+password,'User-Agent':'Mozilla/5.0','Accept':'application/json'})
-          with urllib.request.urlopen(req,timeout=20) as r:
-              assert isinstance(json.load(r),list)
-          print('Authenticated admin catalog verified')
+          for attempt in range(12):
+              current=call(project)
+              canonical=current.get('canonical_deployment') or {}
+              if canonical.get('id')!=deployment['id']:
+                  print('Production alias has not switched yet')
+                  time.sleep(5)
+                  continue
+              req=urllib.request.Request(url+'/api/admin/products?check='+str(attempt),headers={'Authorization':'Bearer '+password,'User-Agent':'Mozilla/5.0','Accept':'application/json','Cache-Control':'no-cache'})
+              try:
+                  with urllib.request.urlopen(req,timeout=20) as r:
+                      assert isinstance(json.load(r),list)
+                  print('Authenticated admin catalog verified')
+                  break
+              except urllib.error.HTTPError as e:
+                  if e.code!=401: raise
+                  print('Admin authentication not ready; retrying')
+                  time.sleep(5)
+          else: raise SystemExit('Production admin authentication still not verified')
           PY
