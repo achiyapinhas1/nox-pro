@@ -1,6 +1,12 @@
 name: Initialize NOX PRO database
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/setup-nox.yml', '.github/nox-setup-trigger']
+concurrency:
+  group: nox-db-setup
+  cancel-in-progress: false
 permissions:
   contents: read
 jobs:
