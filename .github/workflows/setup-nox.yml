@@ -18,6 +18,7 @@ jobs:
       - name: Initialize existing demo database and bind production
         env:
           CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          ADMIN_PASSWORD: ${{ secrets.ADMIN_PASSWORD }}
         run: |
           python3 - <<'PY'
           import os,json,urllib.request,urllib.error
@@ -67,6 +68,13 @@ jobs:
           check=call(project)
           assert check['deployment_configs']['production']['d1_databases']['DB']['id']==db
           print('Database initialized and production binding verified.')
+          password=os.environ.get('ADMIN_PASSWORD','')
+          if len(password)<16: raise SystemExit('Admin password missing or too short')
+          call(project,'PATCH',{'deployment_configs':{'production':{'env_vars':{'ADMIN_PASSWORD':{'type':'secret_text','value':password}}}}})
+          config=call(project)['deployment_configs']['production']
+          assert config['env_vars']['ADMIN_PASSWORD']['type']=='secret_text'
+          assert config['d1_databases']['DB']['id']==db
+          print('Admin server secret configured; database binding retained')
           deployment=call(project+'/deployments','POST',{'branch':'main'})
           print('Redeployment requested:',deployment.get('id'))
           import time
@@ -78,14 +86,18 @@ jobs:
               if stage.get('name')=='deploy' and stage.get('status')=='success': break
           else: raise SystemExit('Deployment still pending')
           url='https://nox-pro.pages.dev'
-          with urllib.request.urlopen(url+'/api/products',timeout=20) as r:
+          with urllib.request.urlopen(urllib.request.Request(url+'/api/products',headers={'User-Agent':'Mozilla/5.0','Accept':'application/json'}),timeout=20) as r:
               products=json.load(r)
           assert isinstance(products,list) and len(products)>=4
           print('Public catalog verified:',len(products),'products')
           try:
-              urllib.request.urlopen(url+'/api/admin/products',timeout=20)
+              urllib.request.urlopen(urllib.request.Request(url+'/api/admin/products',headers={'User-Agent':'Mozilla/5.0','Accept':'application/json'}),timeout=20)
               raise SystemExit('Admin unexpectedly accessible without password')
           except urllib.error.HTTPError as e:
               assert e.code==401
           print('Admin authorization rejection verified')
+          req=urllib.request.Request(url+'/api/admin/products',headers={'Authorization':'Bearer '+password,'User-Agent':'Mozilla/5.0','Accept':'application/json'})
+          with urllib.request.urlopen(req,timeout=20) as r:
+              assert isinstance(json.load(r),list)
+          print('Authenticated admin catalog verified')
           PY
