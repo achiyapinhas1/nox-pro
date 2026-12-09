@@ -1,0 +1,44 @@
+name: Test demo order inventory
+on:
+  push:
+    branches: [main]
+    paths: ['schema.sql', 'functions/api/**', '.github/workflows/test-orders.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify order and inventory rules in isolated database
+        run: |
+          python3 - <<'PY'
+          import sqlite3,json
+          db=sqlite3.connect(':memory:')
+          db.executescript(open('schema.sql').read())
+          def stock(i):
+              return db.execute('SELECT stock FROM products WHERE id=?',(i,)).fetchone()[0]
+          def order(id,items):
+              db.execute('INSERT INTO orders(id,total,items) VALUES(?,?,?)',(id,sum(x['qty']*x['price'] for x in items),json.dumps(items)))
+          def reject(id,items):
+              before=db.execute('SELECT id,stock FROM products ORDER BY id').fetchall()
+              try:
+                  order(id,items)
+              except sqlite3.IntegrityError:
+                  assert db.execute('SELECT id,stock FROM products ORDER BY id').fetchall()==before
+                  assert not db.execute('SELECT id FROM orders WHERE id=?',(id,)).fetchone()
+              else:
+                  raise AssertionError('Invalid order accepted')
+          order('valid',[{'id':1,'qty':2,'price':8900},{'id':2,'qty':1,'price':17900}])
+          assert stock(1)==28 and stock(2)==19
+          assert db.execute("SELECT total,status FROM orders WHERE id='valid'").fetchone()==(35700,'demo')
+          reject('too-many',[{'id':1,'qty':29,'price':8900}])
+          reject('old-price',[{'id':2,'qty':1,'price':1}])
+          reject('missing',[{'id':999,'qty':1,'price':1}])
+          db.execute('UPDATE products SET active=0 WHERE id=3')
+          reject('hidden',[{'id':3,'qty':1,'price':21900}])
+          assert db.execute('SELECT COUNT(*) FROM orders').fetchone()[0]==1
+          print('Order total, stock decrement, insufficient stock, price mismatch, unknown and inactive products verified in isolated SQLite')
+          PY
