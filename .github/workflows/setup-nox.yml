@@ -66,5 +66,26 @@ jobs:
           call(project,'PATCH',{'deployment_configs':{'production':{'d1_databases':bindings}}})
           check=call(project)
           assert check['deployment_configs']['production']['d1_databases']['DB']['id']==db
-          print('Database initialized and production binding verified. Redeploy required.')
+          print('Database initialized and production binding verified.')
+          deployment=call(project+'/deployments','POST',{'branch':'main'})
+          print('Redeployment requested:',deployment.get('id'))
+          import time
+          for attempt in range(24):
+              time.sleep(5)
+              d=call(project+'/deployments/'+deployment['id'])
+              stage=d.get('latest_stage',{})
+              if stage.get('status')=='failure': raise SystemExit('Deployment failed at '+str(stage.get('name')))
+              if stage.get('name')=='deploy' and stage.get('status')=='success': break
+          else: raise SystemExit('Deployment still pending')
+          url='https://nox-pro.pages.dev'
+          with urllib.request.urlopen(url+'/api/products',timeout=20) as r:
+              products=json.load(r)
+          assert isinstance(products,list) and len(products)>=4
+          print('Public catalog verified:',len(products),'products')
+          try:
+              urllib.request.urlopen(url+'/api/admin/products',timeout=20)
+              raise SystemExit('Admin unexpectedly accessible without password')
+          except urllib.error.HTTPError as e:
+              assert e.code==401
+          print('Admin authorization rejection verified')
           PY
